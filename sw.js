@@ -1,13 +1,17 @@
-/* Brisa Service Worker v2 — Offline-first shell + SWR para APIs de clima y radio */
-const SHELL_CACHE = 'brisa-shell-v2';
-const DATA_CACHE = 'brisa-data-v2';
+/* Brisa Service Worker v3 — Offline-first shell + SWR para clima, radio y noticias */
+const SHELL_CACHE = 'brisa-shell-v3';
+const DATA_CACHE = 'brisa-data-v3';
 const SHELL_ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json'];
 const API_HOSTS = new Set([
   'api.open-meteo.com',
   'geocoding-api.open-meteo.com',
   'api.met.no',
   'wttr.in',
-  'de1.api.radio-browser.info'
+  'de1.api.radio-browser.info',
+  'ok.surf',
+  'api.rss2json.com',
+  'hn.algolia.com',
+  'api.spaceflightnewsapi.net'
 ]);
 
 self.addEventListener('install', (event) => {
@@ -39,7 +43,7 @@ self.addEventListener('fetch', (event) => {
   // Never intercept live audio streams
   if (request.destination === 'audio') return;
 
-  // Weather, geocoding & radio-browser metadata APIs: SWR
+  // Weather, geocoding, radio-browser & news APIs: SWR
   if (API_HOSTS.has(url.hostname)) {
     event.respondWith(
       caches.open(DATA_CACHE).then(async (cache) => {
@@ -50,11 +54,11 @@ self.addEventListener('fetch', (event) => {
               const clone = response.clone();
               try {
                 const payload = await clone.json();
-                if (!payload.error) {
+                if (!payload.error && payload.status !== 'error') {
                   cache.put(request, response.clone());
                 }
               } catch {
-                // Ignore non-JSON or malformed payloads
+                // Ignore malformed payloads
               }
             }
             return response;

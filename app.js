@@ -11,7 +11,7 @@
   'use strict';
 
   /* ---------- Configuración ---------- */
-  const CACHE_KEY = 'brisa.cache.v2';
+  const CACHE_KEY = 'brisa.cache.v3';
   const PREFS_KEY = 'brisa.prefs.v2';
   const OM_COOLDOWN_KEY = 'brisa.om_cooldown.v2';
 
@@ -19,10 +19,12 @@
   const FORECAST_STALE_MS = 60 * 60 * 1000;
   const GEO_TTL_MS = 24 * 60 * 60 * 1000;
   const RADIO_TTL_MS = 60 * 60 * 1000;
+  const NEWS_TTL_MS = 20 * 60 * 1000;
   const OM_COOLDOWN_MS = 15 * 60 * 1000;
   const MAX_FORECAST_ENTRIES = 25;
   const MAX_GEO_ENTRIES = 40;
   const MAX_RADIO_ENTRIES = 20;
+  const MAX_NEWS_ENTRIES = 12;
   const MAX_FAVORITES = 8;
 
   /* ---------- Diccionario bilingüe ES / EN ---------- */
@@ -140,7 +142,30 @@
       adviceSwing: (d, min, max) => `Amplitud térmica de ${d}° hoy (${min}° / ${max}°). Vístete en capas.`,
       adviceCold: 'Ambiente frío hoy. Recomendable abrigo grueso y protección contra el viento.',
       adviceHot: 'Calor intenso: hidrátate con frecuencia y evita exposición prolongada al sol.',
-      adviceCalm: 'Condiciones estables durante las próximas horas. Buen momento para actividades al aire libre.'
+      adviceCalm: 'Condiciones estables durante las próximas horas. Buen momento para actividades al aire libre.',
+      ariaToolbar: 'Controles rápidos',
+      ariaUnits: 'Unidades de temperatura',
+      ariaLang: 'Idioma',
+      ariaMetric: 'Variable por hora',
+      ariaVolume: 'Volumen',
+      ariaRadioFilters: 'Filtros de radio',
+      ariaChart: 'Gráfica de pronóstico por hora',
+      ariaHourlyStrip: 'Resumen por horas',
+      ariaSolar: 'Progreso solar del día',
+      ariaNewsFilters: 'Categorías de noticias',
+      newsTitle: 'Noticias',
+      newsRefresh: 'Actualizar noticias',
+      newsLoading: 'Cargando titulares…',
+      newsEmpty: 'No hay titulares disponibles ahora mismo.',
+      newsLive: (src) => `En vivo · ${src}`,
+      newsLiveEn: (src) => `En vivo · ${src} (EN)`,
+      newsCache: (age, src) => `Caché · ${age} · ${src}`,
+      newsOffline: 'Sin conexión a noticias. Intenta actualizar.',
+      ncWorld: 'Mundo',
+      ncTech: 'Tecnología',
+      ncScience: 'Ciencia',
+      ncSports: 'Deportes',
+      ncBusiness: 'Negocios'
     },
     en: {
       title: 'Brisa — Fast weather app & live radio',
@@ -255,7 +280,30 @@
       adviceSwing: (d, min, max) => `Temperature swing of ${d}° today (${min}° / ${max}°). Dress in layers.`,
       adviceCold: 'Cold weather today. A warm coat and wind protection are recommended.',
       adviceHot: 'Intense heat: stay hydrated and avoid prolonged midday sun.',
-      adviceCalm: 'Steady conditions ahead. Great window for outdoor activities.'
+      adviceCalm: 'Steady conditions ahead. Great window for outdoor activities.',
+      ariaToolbar: 'Quick controls',
+      ariaUnits: 'Temperature units',
+      ariaLang: 'Language',
+      ariaMetric: 'Hourly variable',
+      ariaVolume: 'Volume',
+      ariaRadioFilters: 'Radio filters',
+      ariaChart: 'Hourly forecast chart',
+      ariaHourlyStrip: 'Hourly summary',
+      ariaSolar: 'Daylight solar progress',
+      ariaNewsFilters: 'News categories',
+      newsTitle: 'News',
+      newsRefresh: 'Refresh news',
+      newsLoading: 'Loading headlines…',
+      newsEmpty: 'No headlines available right now.',
+      newsLive: (src) => `Live · ${src}`,
+      newsLiveEn: (src) => `Live · ${src}`,
+      newsCache: (age, src) => `Cached · ${age} · ${src}`,
+      newsOffline: 'News unavailable offline. Try refreshing.',
+      ncWorld: 'World',
+      ncTech: 'Tech',
+      ncScience: 'Science',
+      ncSports: 'Sports',
+      ncBusiness: 'Business'
     }
   };
 
@@ -950,8 +998,9 @@
   const memForecast = new Map();
   const memGeo = new Map();
   const memRadio = new Map();
+  const memNews = new Map();
   const inFlightForecasts = new Map();
-  let store = { forecast: {}, geo: {}, radio: {} };
+  let store = { forecast: {}, geo: {}, radio: {}, news: {} };
   let telemetry = { hits: 0, network: 0, lastLatencyMs: null };
   let omCooldownUntil = 0;
 
@@ -967,11 +1016,12 @@
         store.forecast = p.forecast || {};
         store.geo = p.geo || {};
         store.radio = p.radio || {};
+        store.news = p.news || {};
       }
       const cd = Number(safeGet(OM_COOLDOWN_KEY) || 0);
       if (cd > Date.now()) omCooldownUntil = cd;
     } catch {
-      store = { forecast: {}, geo: {}, radio: {} };
+      store = { forecast: {}, geo: {}, radio: {}, news: {} };
     }
   }
   function prune(obj, max) {
@@ -983,6 +1033,7 @@
     prune(store.forecast, MAX_FORECAST_ENTRIES);
     prune(store.geo, MAX_GEO_ENTRIES);
     prune(store.radio, MAX_RADIO_ENTRIES);
+    prune(store.news, MAX_NEWS_ENTRIES);
     safeSet(CACHE_KEY, JSON.stringify(store));
   }
   function getCachedForecast(key) {
@@ -1000,7 +1051,7 @@
     persistStorage();
   }
   function cacheStats() {
-    const entries = Object.keys(store.forecast).length + Object.keys(store.geo).length + Object.keys(store.radio).length;
+    const entries = Object.keys(store.forecast).length + Object.keys(store.geo).length + Object.keys(store.radio).length + Object.keys(store.news).length;
     const bytes = (safeGet(CACHE_KEY) || '').length * 2;
     return { entries, kb: (bytes / 1024).toFixed(1) };
   }
@@ -1071,6 +1122,14 @@
       volume: prefs.radioVolume,
       muted: false,
       drawerOpen: false
+    },
+    news: {
+      category: 'world',
+      items: [],
+      status: 'loading', // loading | live | cache | offline
+      source: '',
+      isEnglishFallback: false,
+      ts: 0
     }
   };
 
@@ -1578,6 +1637,204 @@
     return t.adviceCalm;
   }
 
+  /* ---------- Noticias en vivo (carga diferida, 0 miniaturas, caché 20 min) ---------- */
+  function safeArticleUrl(u) {
+    try {
+      const parsed = new URL(String(u));
+      return (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : '';
+    } catch { return ''; }
+  }
+
+  function mapOkSurfSection(cat) {
+    return { world: 'World', tech: 'Technology', science: 'Science', sports: 'Sports', business: 'Business' }[cat] || 'World';
+  }
+
+  let okSurfInFlight = null;
+  async function fetchOkSurfBundle(force = false) {
+    const ck = 'oksurf:bundle';
+    const hit = memNews.get(ck) || store.news[ck];
+    if (!force && hit && Date.now() - hit.ts < NEWS_TTL_MS) {
+      telemetry.hits += 1;
+      return { sections: hit.sections, ts: hit.ts, cached: true };
+    }
+    if (okSurfInFlight) return okSurfInFlight;
+    okSurfInFlight = (async () => {
+      try {
+        const json = await fetchJson('https://ok.surf/api/v1/cors/news-feed', 6500);
+        // Solo guardar top 8 por categoría para mantener localStorage liviano (~6 KB)
+        const sections = {};
+        for (const cat of ['world', 'tech', 'science', 'sports', 'business']) {
+          const arr = Array.isArray(json[mapOkSurfSection(cat)]) ? json[mapOkSurfSection(cat)] : [];
+          sections[cat] = arr.slice(0, 8).map((it) => ({
+            title: String(it.title || '').trim(),
+            source: String(it.source || 'News').trim(),
+            url: safeArticleUrl(it.link),
+            time: ''
+          })).filter((it) => it.title && it.url);
+        }
+        const entry = { ts: Date.now(), sections };
+        memNews.set(ck, entry);
+        store.news[ck] = entry;
+        persistStorage();
+        return { sections, ts: entry.ts, cached: false };
+      } finally {
+        okSurfInFlight = null;
+      }
+    })();
+    return okSurfInFlight;
+  }
+
+  async function fetchBbcMundoWorld(force = false) {
+    const ck = 'bbcmundo:world';
+    const hit = memNews.get(ck) || store.news[ck];
+    if (!force && hit && Date.now() - hit.ts < NEWS_TTL_MS) {
+      telemetry.hits += 1;
+      return { items: hit.items, ts: hit.ts, cached: true };
+    }
+    const rss = encodeURIComponent('https://feeds.bbci.co.uk/mundo/rss.xml');
+    const json = await fetchJson(`https://api.rss2json.com/v1/api.json?rss_url=${rss}`, 5000);
+    if (json.status !== 'ok' || !Array.isArray(json.items) || !json.items.length) {
+      throw new Error('RSS unavailable');
+    }
+    const items = json.items.slice(0, 8).map((it) => ({
+      title: String(it.title || '').trim(),
+      source: 'BBC Mundo',
+      url: safeArticleUrl(it.link),
+      time: it.pubDate ? formatRelativeTime(new Date(it.pubDate.replace(' ', 'T') + 'Z').getTime()) : ''
+    })).filter((it) => it.title && it.url);
+    const entry = { ts: Date.now(), items };
+    memNews.set(ck, entry);
+    store.news[ck] = entry;
+    persistStorage();
+    return { items, ts: entry.ts, cached: false };
+  }
+
+  async function fetchHnTech() {
+    const json = await fetchJson('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=8', 5000);
+    return (json.hits || []).map((h) => ({
+      title: String(h.title || '').trim(),
+      source: 'Hacker News',
+      url: safeArticleUrl(h.url || `https://news.ycombinator.com/item?id=${h.objectID}`),
+      time: h.created_at ? formatRelativeTime(new Date(h.created_at).getTime()) : ''
+    })).filter((it) => it.title && it.url);
+  }
+
+  async function fetchSpaceScience() {
+    const json = await fetchJson('https://api.spaceflightnewsapi.net/v4/articles/?limit=8', 5000);
+    return (json.results || []).map((a) => ({
+      title: String(a.title || '').trim(),
+      source: String(a.news_site || 'Science').trim(),
+      url: safeArticleUrl(a.url),
+      time: a.published_at ? formatRelativeTime(new Date(a.published_at).getTime()) : ''
+    })).filter((it) => it.title && it.url);
+  }
+
+  function renderNews() {
+    const t = tr();
+    const n = state.news;
+    const statusEl = $('news-status');
+    const listEl = $('news-list');
+    document.querySelectorAll('#news-filters .radio-chip').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.ncat === n.category);
+    });
+
+    if (n.status === 'loading') statusEl.textContent = t.newsLoading;
+    else if (n.status === 'cache') statusEl.textContent = t.newsCache(formatRelativeTime(n.ts), n.source);
+    else if (n.status === 'live') statusEl.textContent = n.isEnglishFallback ? t.newsLiveEn(n.source) : t.newsLive(n.source);
+    else statusEl.textContent = t.newsOffline;
+
+    if (!n.items.length) {
+      listEl.innerHTML = `<div class="news-empty">${escapeHtml(n.status === 'loading' ? t.newsLoading : t.newsEmpty)}</div>`;
+      return;
+    }
+
+    listEl.innerHTML = n.items.map((it) => `
+      <a class="news-item" href="${escapeHtml(it.url)}" target="_blank" rel="noopener noreferrer" role="listitem">
+        <div class="news-item-body">
+          <p class="news-item-title">${escapeHtml(it.title)}</p>
+          <p class="news-item-meta">
+            <span>${escapeHtml(it.source)}</span>
+            ${it.time ? `<span>· ${escapeHtml(it.time)}</span>` : ''}
+          </p>
+        </div>
+        <svg class="news-item-ext" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M7 17 17 7M7 7h10v10" />
+        </svg>
+      </a>
+    `).join('');
+  }
+
+  async function loadNews(category = state.news.category, { force = false } = {}) {
+    state.news.category = category;
+    state.news.status = 'loading';
+    renderNews();
+    const btn = $('news-refresh');
+    btn?.classList.add('is-spinning');
+
+    try {
+      // En ES e inicio en "world", intentar primero BBC Mundo en español
+      if (state.lang === 'es' && category === 'world') {
+        try {
+          const bbc = await fetchBbcMundoWorld(force);
+          if (state.news.category !== category) return;
+          state.news.items = bbc.items;
+          state.news.source = 'BBC Mundo';
+          state.news.isEnglishFallback = false;
+          state.news.ts = bbc.ts;
+          state.news.status = bbc.cached ? 'cache' : 'live';
+          renderNews();
+          updateTelemetry();
+          return;
+        } catch {
+          // Seguir a respaldo multi-categoría
+        }
+      }
+
+      // Fuente principal rápida: ok.surf (1 sola petición para las 5 categorías)
+      try {
+        const bundle = await fetchOkSurfBundle(force);
+        const items = bundle.sections[category] || [];
+        if (items.length) {
+          if (state.news.category !== category) return;
+          state.news.items = items;
+          state.news.source = 'ok.surf';
+          state.news.isEnglishFallback = state.lang === 'es';
+          state.news.ts = bundle.ts;
+          state.news.status = bundle.cached ? 'cache' : 'live';
+          renderNews();
+          updateTelemetry();
+          return;
+        }
+      } catch {
+        // Respaldos secundarios por categoría
+      }
+
+      if (category === 'tech') {
+        const items = await fetchHnTech();
+        state.news.items = items;
+        state.news.source = 'Hacker News';
+        state.news.isEnglishFallback = state.lang === 'es';
+        state.news.ts = Date.now();
+        state.news.status = 'live';
+      } else {
+        const items = await fetchSpaceScience();
+        state.news.items = items;
+        state.news.source = 'Spaceflight News';
+        state.news.isEnglishFallback = state.lang === 'es';
+        state.news.ts = Date.now();
+        state.news.status = 'live';
+      }
+      renderNews();
+      updateTelemetry();
+    } catch {
+      state.news.status = 'offline';
+      state.news.items = [];
+      renderNews();
+    } finally {
+      btn?.classList.remove('is-spinning');
+    }
+  }
+
   /* ---------- Renderizado i18n completo ---------- */
   function applyStaticLabels() {
     const t = tr();
@@ -1586,6 +1843,15 @@
     $('skip-link').textContent = t.skip;
     $('search-label').textContent = t.searchLabel;
     $('city-search').placeholder = t.searchPlaceholder;
+    $('toolbar').setAttribute('aria-label', t.ariaToolbar);
+    $('unit-group').setAttribute('aria-label', t.ariaUnits);
+    $('lang-group').setAttribute('aria-label', t.ariaLang);
+    $('metric-tablist').setAttribute('aria-label', t.ariaMetric);
+    $('radio-volume').setAttribute('aria-label', t.ariaVolume);
+    $('radio-filters').setAttribute('aria-label', t.ariaRadioFilters);
+    $('hourly-canvas').setAttribute('aria-label', t.ariaChart);
+    $('hourly-strip').setAttribute('aria-label', t.ariaHourlyStrip);
+    $('solar-svg').setAttribute('aria-label', t.ariaSolar);
     $('btn-locate').title = t.locateTitle;
     $('btn-locate').setAttribute('aria-label', t.locateTitle);
     $('btn-refresh').title = t.refreshTitle;
@@ -1641,6 +1907,17 @@
     $('rf-news').textContent = t.rfNews;
     $('rf-pop').textContent = t.rfPop;
     $('rf-favs').textContent = t.rfFavs;
+
+    // News labels
+    $('news-title').textContent = t.newsTitle;
+    $('news-filters').setAttribute('aria-label', t.ariaNewsFilters);
+    $('news-refresh').title = t.newsRefresh;
+    $('news-refresh').setAttribute('aria-label', t.newsRefresh);
+    $('nf-world').textContent = t.ncWorld;
+    $('nf-tech').textContent = t.ncTech;
+    $('nf-science').textContent = t.ncScience;
+    $('nf-sports').textContent = t.ncSports;
+    $('nf-business').textContent = t.ncBusiness;
 
     $('lang-es').classList.toggle('is-active', state.lang === 'es');
     $('lang-en').classList.toggle('is-active', state.lang === 'en');
@@ -1952,6 +2229,7 @@
     applyStaticLabels();
     renderRadioBar();
     renderRadioList();
+    renderNews();
     if (!state.weather) return;
     renderFavorites();
     renderHero();
@@ -1967,7 +2245,7 @@
     state.theme = theme;
     document.documentElement.dataset.theme = theme;
     $('theme-icon').innerHTML = theme === 'dark'
-      ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'
+      ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/>'
       : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>';
     savePrefs();
     if (state.weather) { drawHourlyChart(); renderDetails(); }
@@ -1995,6 +2273,7 @@
     if (state.lang === lang) return;
     state.lang = lang;
     savePrefs(); renderAll();
+    loadNews(state.news.category);
   }
 
   function requestGeolocation() {
@@ -2178,9 +2457,15 @@
       btn.setAttribute('aria-expanded', String(next)); panel.hidden = !next;
     });
 
+    $('news-filters').addEventListener('click', (e) => {
+      const btn = e.target.closest('.radio-chip');
+      if (btn) loadNews(btn.dataset.ncat);
+    });
+    $('news-refresh').addEventListener('click', () => loadNews(state.news.category, { force: true }));
+
     $('btn-clear-cache').addEventListener('click', () => {
-      memForecast.clear(); memGeo.clear(); memRadio.clear();
-      store = { forecast: {}, geo: {}, radio: {} };
+      memForecast.clear(); memGeo.clear(); memRadio.clear(); memNews.clear();
+      store = { forecast: {}, geo: {}, radio: {}, news: {} };
       omCooldownUntil = 0; safeDel(OM_COOLDOWN_KEY); safeDel(CACHE_KEY);
       telemetry.hits = 0; telemetry.network = 0;
       updateTelemetry(); showToast(tr().cacheCleared);
@@ -2209,8 +2494,10 @@
   applyStaticLabels();
   renderRadioBar();
   renderRadioList();
+  renderNews();
   bindEvents();
   loadCityWeather(state.activeCity);
+  setTimeout(() => loadNews(state.news.category), 120);
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => {

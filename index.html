@@ -47,7 +47,7 @@
         <div id="search-results" class="search-dropdown" role="listbox" hidden></div>
       </div>
 
-      <div class="toolbar" role="group" aria-label="Controles rápidos">
+      <div class="toolbar" id="toolbar" role="group" aria-label="Controles rápidos">
         <button id="btn-locate" class="icon-btn" type="button" title="Usar mi ubicación" aria-label="Usar mi ubicación">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4" />
@@ -289,6 +289,32 @@
             <dd id="detail-wind-dir" class="tabular">—</dd>
           </div>
         </dl>
+      </section>
+
+      <!-- Live news section (lazy-loaded, zero thumbnails, 20-min cache) -->
+      <section id="news-section" class="news-card surface" aria-labelledby="news-title">
+        <div class="section-head">
+          <div>
+            <h2 id="news-title">Noticias</h2>
+            <p id="news-status" class="section-sub">Cargando titulares…</p>
+          </div>
+          <div class="news-head-right">
+            <div id="news-filters" class="radio-filters" role="group" aria-label="Categorías de noticias">
+              <button type="button" class="radio-chip is-active" data-ncat="world" id="nf-world">Mundo</button>
+              <button type="button" class="radio-chip" data-ncat="tech" id="nf-tech">Tecnología</button>
+              <button type="button" class="radio-chip" data-ncat="science" id="nf-science">Ciencia</button>
+              <button type="button" class="radio-chip" data-ncat="sports" id="nf-sports">Deportes</button>
+              <button type="button" class="radio-chip" data-ncat="business" id="nf-business">Negocios</button>
+            </div>
+            <button id="news-refresh" class="news-refresh-btn" type="button" title="Actualizar noticias" aria-label="Actualizar noticias">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <path d="M21 3v6h-6" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="news-list" class="news-grid" role="list"></div>
       </section>
     </main>
 
